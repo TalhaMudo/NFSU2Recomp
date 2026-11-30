@@ -172,14 +172,21 @@ uint64_t host_us(void){
      * per frame.  Measured: 2.04 s virtual in 1.01 s real (ratio 2.01) --
      * cutscenes and races ran twice as fast.  Now the criterion is REAL TIME: it
      * only kicks in if the frame took longer than 200 ms (i.e. really stalled)
-     * and adds at most 100 ms per frame. */
+     * and adds a bounded amount per frame. */
     uint32_t n = atomic_fetch_add(&g_vclock_polls, 1);
     uint64_t stalled = (now > rb) ? (now - rb) : 0ull;      /* unclamped */
     /* Safety valve: threshold 200 ms -> 60 ms, step 2 ms -> 4 ms.  Since the
      * ceiling was raised, this path now only runs on REAL stalls. */
+    /* The clock must NEVER stop.  With a fixed 200 ms cap it did, once a long frame
+     * had used the cap up, until the next Present; a loop that waits on the clock
+     * without presenting (sub_0045a630: after stopping a sound stream it waits 20
+     * ticks) then spun forever.  Past 250 ms the cap grows at 1/20 of real time:
+     * such a loop always ends, and a 10 s load adds at most ~0.5 s. */
     if (stalled > 60000ull && (n & 15u) == 15u){
-        if (atomic_load(&g_vclock_creep) < 200000ull)
-            atomic_fetch_add(&g_vclock_creep, 4000ull);
+        uint64_t cap = 200000ull;
+        if (stalled > 250000ull) cap += (stalled - 250000ull) / 20ull;
+        uint64_t cur = atomic_load(&g_vclock_creep);
+        if (cur < cap) atomic_fetch_add(&g_vclock_creep, cap - cur < 4000ull ? cap - cur : 4000ull);
     }
     return base + d + atomic_load(&g_vclock_creep);
 }
