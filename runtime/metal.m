@@ -3063,6 +3063,57 @@ static int rt_same_r(const float *a, const float *b){
     float dr = 0; for (int q = 0; q < 9; q++) dr += fabsf(a[q] - b[q]);
     return dr <= 0.02f;
 }
+/* GIANT FAR DRAWS: the horizon panoramas and the sky dome are a few triangles
+ * thousands of units long and wide.  In the same sub-structure as ~100 thousand
+ * small triangles (a race's first ~20 frames, before anything is promoted) a fast
+ * build makes the rays visit most of the tree: ray kernel 50-120 ms instead of 2
+ * (measured on a race entry; outside the game with the same triangles 265 ms, and
+ * 19 ms without the 242 longest, with the same hits).  The vertex check doesn't
+ * stop them: they are finite and within 1e5.  Nothing they cover is reached by a
+ * ray (600 units): a draw with a triangle longer than RT_GIANT_EXT whose EVERY
+ * triangle is farther than RT_GIANT_FAR from the camera is left out of the instant
+ * capture.  Only draws without a place in the static store; HD_RT_GIANT=0 old. */
+#define RT_GIANT_EXT 200.f
+#define RT_GIANT_FAR 1500.f
+static _Atomic unsigned long long g_rt_giant;      /* draws left out */
+static struct { uint64_t gh; float ext; uint32_t n; } g_rt_gx[4096];   /* longest object-space triangle box */
+static int rt_giant_on(void){
+    static int v = -1;
+    if (v < 0){ const char *e = ENVC("HD_RT_GIANT"); v = !(e && *e == '0'); }
+    return v;
+}
+static int rt_giant_far(int rb, MDraw *dr, unsigned n, unsigned stride, uint64_t gh, const float *W, const float *cam){
+    if (n < 3u || n > 9000u) return 0;
+    unsigned po = (unsigned)(g_hd_vsi[dr->vsid].po < 0 ? 0 : g_hd_vsi[dr->vsid].po);
+    unsigned h = (unsigned)((gh * 0x9E3779B97F4A7C15ull) >> 52);
+    if (g_rt_gx[h].gh != gh || g_rt_gx[h].n != n){
+        float ext = 0.f;
+        for (unsigned t = 0; t + 3u <= n; t += 3u){
+            float v[3][3];
+            for (int j = 0; j < 3; j++) memcpy(v[j], dr_vtx(rb, dr, t + (unsigned)j, stride) + po, 12);
+            for (int a = 0; a < 3; a++){
+                float lo = fminf(v[0][a], fminf(v[1][a], v[2][a])), hi = fmaxf(v[0][a], fmaxf(v[1][a], v[2][a]));
+                if (hi - lo > ext) ext = hi - lo; }
+        }
+        g_rt_gx[h].gh = gh; g_rt_gx[h].n = n; g_rt_gx[h].ext = ext;
+    }
+    float sc2 = 0.f; for (int q = 0; q < 9; q++) sc2 += W[q]*W[q];
+    if (!(g_rt_gx[h].ext * sqrtf(sc2 / 3.f) > RT_GIANT_EXT)) return 0;
+    for (unsigned t = 0; t + 3u <= n; t += 3u){
+        float lo[3] = {3e38f,3e38f,3e38f}, hi[3] = {-3e38f,-3e38f,-3e38f};
+        for (int j = 0; j < 3; j++){
+            float v[3]; memcpy(v, dr_vtx(rb, dr, t + (unsigned)j, stride) + po, 12);
+            for (int a = 0; a < 3; a++){
+                float w = v[0]*W[a] + v[1]*W[3+a] + v[2]*W[6+a] + W[9+a];
+                if (w < lo[a]) lo[a] = w;
+                if (w > hi[a]) hi[a] = w; }
+        }
+        float d2 = 0.f;
+        for (int a = 0; a < 3; a++){ float g = fmaxf(fmaxf(lo[a] - cam[a], cam[a] - hi[a]), 0.f); d2 += g*g; }
+        if (!(d2 > RT_GIANT_FAR * RT_GIANT_FAR)) return 0;
+    }
+    return 1;
+}
 /* If the same geometry (gh) is drawn at the same SPOT but with another texture/VS
  * or another ORIENTATION, it is a SIBLING:
  *   - a road piece lit by headlights <-> unlit, animated texture (different rk);
@@ -3200,6 +3251,8 @@ static unsigned hd_rt_frame(id<MTLCommandBuffer> cb, int rb, unsigned upto, cons
                     rt_smat_update(e, dr, k, frame);
                     ent[i] = e; continue;                                      /* in the static structure: no capture */
                 }
+                if (e->state == 1 && rt_giant_on() && rt_giant_far(rb, dr, n, stride, gh, W, iv + 12)){
+                    atomic_fetch_add(&g_rt_giant, 1ull); continue; }              /* see GIANT FAR DRAWS */
                 if (e->state == 1 && e->sight >= (RT_PROMOTE << e->vol) && npromo < 400u &&
                     (g_rt_mfree_n || g_rt_smn < RT_SMAXE - 64u)){
                     npromo++;
@@ -8969,6 +9022,7 @@ void metal_budget_report(void){
                   "removed only %llu, added+removed %llu (records added %llu removed %llu); forced every %u frames %llu\n",
                   g_rt_sig_why[0], g_rt_sig_why[1], g_rt_sig_why[2], g_rt_sig_why[3], g_rt_sig_why[4],
                   g_rt_sig_add, g_rt_sig_rem, RT_REFIT_MAX, g_rt_sig_why[5]);
+      fprintf(stderr, "[HD] RT giant far draws left out (%s): %llu\n", rt_giant_on() ? "ON" : "OFF", atomic_load(&g_rt_giant));
       fprintf(stderr, "[HD] RT instant structure: %llu full builds (%llu due to position shift), %llu in-place updates (refit %s)\n",
               atomic_load(&g_rt_nbuild), atomic_load(&g_rt_nmoved), atomic_load(&g_rt_nrefit), hd_rt_refit_on() ? "ON" : "OFF");
       fprintf(stderr, "[HD] RT kept layout %s: new draws into holes %llu, no place (full build) %llu, forced %llu\n",
