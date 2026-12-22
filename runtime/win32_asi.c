@@ -129,6 +129,9 @@ int win32_asi_call(CPU *c, const char *n, uint32_t *out){
                 MR16(dst + 2u*(uint32_t)k) = (uint16_t)ch; }
             r = (uint32_t)k; } }
 
+    /* Unlimiter 4.0.0.807 asks for the heap's kind; FALSE = not available, as an old Windows answers */
+    else if (!strcmp(n,"HeapQueryInformation")) r = 0;
+
     /* -- fiber-local storage = thread-local storage (no fibers here) -- */
     else if (!strcmp(n,"FlsAlloc"))    r = win32_tls_alloc_plugin();   /* only plugins import it */
     else if (!strcmp(n,"FlsFree"))     r = 1;
