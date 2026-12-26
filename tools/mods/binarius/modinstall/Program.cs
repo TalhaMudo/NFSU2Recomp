@@ -7,7 +7,8 @@
 // clone of the game folder; tools/mods/ul_install.sh runs it by hand.
 //
 // Questions: a combobox or checkbox is answered from --choose (matched against the
-// question text, case-insensitive), otherwise with the script's first option / "yes".
+// question text, case-insensitive; an answer that is none of its options is left out),
+// otherwise with the script's first option / "yes".
 // When the script then reports a failed lookup in the game data ("Collection named X
 // does not exist") from inside the branch of an option nobody
 // chose, the other options of that question are tried, and the run with the fewest
@@ -100,7 +101,7 @@ static class Program
 
     static int Install(string launchPath, string gameDir, List<(string, string)> choose, string keys, Report report)
     {
-        Endscript.Version.Value = new System.Version(2, 10, 4);
+        Endscript.Version.Value = new System.Version(2, 12);   // the Endscript of tools/mods/binarius/build.sh
         var tmp = Path.Combine(Path.GetTempPath(), "modinstall-keys"); Directory.CreateDirectory(tmp);
         string Touch(string n) { var p = Path.Combine(tmp, n); if (!File.Exists(p)) File.WriteAllText(p, ""); return p; }
         Underground2Profile.MainHashList = keys ?? Touch("underground2.txt");
@@ -121,6 +122,9 @@ static class Program
         try { commands = parser.Read(); }
         catch (Exception ex) { throw new Exception($"{Path.GetFileName(parser.CurrentFile)} line {parser.CurrentIndex}: {ex.Message}"); }
         Console.WriteLine($"{commands.Length} commands");
+        // a script for a newer Endscript (or another fork): refused, as Binarius asks first
+        var ver = commands.OfType<VersionCommand>().FirstOrDefault(c => c.Mismatch != null);
+        if (ver != null) throw new Exception($"{Path.GetFileName(ver.Filename)} line {ver.Index}: {ver.Mismatch.Replace(Environment.NewLine, " ")}");
 
         // answers the tool picked after a failed run, by question text
         var forced = new Dictionary<string, string>();
@@ -179,7 +183,8 @@ static class Program
                     var o = options.FirstOrDefault(x => x.Equals(v, StringComparison.OrdinalIgnoreCase))
                          ?? options.FirstOrDefault(x => x.StartsWith(v, StringComparison.OrdinalIgnoreCase));
                     if (o != null) return o;
-                    throw new Exception($"\"{desc}\" has no option \"{v}\" (options: {string.Join(", ", options)})");
+                    // an answer for another release of the mod (a launcher keeps them): left out
+                    Console.WriteLine($"note: \"{desc}\" has no option \"{v}\" (options: {string.Join(", ", options)}); not used");
                 }
             auto = true;
             return forced.TryGetValue(desc, out var f) ? f : null;

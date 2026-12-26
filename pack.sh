@@ -103,7 +103,7 @@ NESTED=()
 if [ -x "$LAUNCHER" ] && [ -x "$MODINST/modinstall" ]; then
   mkdir -p "$APP/Contents/Resources/modinstall"
   cp -R "$MODINST/." "$APP/Contents/Resources/modinstall/"
-  NESTED+=(Resources/modinstall/libhuff.dylib Resources/modinstall/modinstall)
+  NESTED+=(Resources/modinstall/modinstall)
 fi
 # --- sharper HUD and menus (Settings › More; runtime/hudhd.c) ---
 # hudhd.pak, built by tools/packaging/hudhd_pack.py from LunicAura106's Upscaled HUD

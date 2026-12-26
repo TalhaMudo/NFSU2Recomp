@@ -5,7 +5,7 @@
 | Kind | Examples | How it works on Windows | Here |
 |---|---|---|---|
 | Data | Redux, UG2 SKIN, texture packs, the data half of underground2.net | Replaced/added files in the game folder, installed with *Binary*/*Binarius* | Files are read from the game folder (`runtime/fileio.c`, case-insensitive), so they load. |
-| ASI plugin | NFSU2 Unlimiter, Extra Options, HD Reflections, Widescreen Fix | A DLL loaded by an ASI loader that patches the running exe | **Unlimiter: being added** (below). Other plugins: not loaded; the log names them as ignored. |
+| ASI plugin | NFSU2 Unlimiter, Extra Options, HD Reflections, Widescreen Fix | A DLL loaded by an ASI loader that patches the running exe | **Unlimiter 4.0.0.1000** (below). Other plugins: not loaded; the log names them as ignored. |
 | Patched exe | no-CD, 4GB patch, IPS patches | A modified `speed2.exe` | Not usable: the engines are lifted from one specific exe. |
 
 underground2.net needs Unlimiter and Extra Options plus its data.
@@ -19,11 +19,12 @@ Both halves of a plugin are lifted ahead of time, like the exe:
    its relocation table. `tools/lifter/genall.py` lifts it into `gen/ul` with its own
    function table (`FNTAB_PREFIX=ul_`). `PUSHRET=1` makes `push imm; ret` a
    jump: the plugin's code caves return into game functions that way.
-   Unlimiter v4.0.0.802: 5,294 functions, 202 unsupported instructions, all in
-   CPU-dispatched CRT paths (AVX/SSE4.2) that the plugin is told not to use.
+   Unlimiter v4.0.0.1000: 5,637 functions, 220 unsupported instructions, all in
+   CPU-dispatched CRT paths (AVX/SSE4.2) that the plugin is told not to use
+   (v4.0.0.802 had 5,294 and 202).
 2. **Where caves come back.** `tools/mods/asi_resume.py` finds every game
    address the plugin jumps back to (`push imm; ret`,
-   `jmp [DWORD = 0x625401]`). There are 38. They become extra entry points of
+   `jmp [DWORD = 0x625401]`). There are 73 (38 in .802). They become extra entry points of
    the game engine (`genall.py EXTRA_FUNCS`), so a cave's tail jump runs the
    rest of the game function, the way switch-table targets already do.
 3. **The plugin's patches to game code.** These are recorded once from a real
@@ -35,7 +36,7 @@ Both halves of a plugin are lifted ahead of time, like the exe:
 At start-up `runtime/asi.c` does what the ASI loader does on Windows:
 
 * finds `scripts\*.asi` and checks the one with lifted code by sha256;
-* maps it, relocates it, binds its 102 imports through the Win32 layer, sets
+* maps it, relocates it, binds its 107 imports through the Win32 layer, sets
   up its implicit TLS (the CRT's thread-safe statics) for every thread;
 * runs DllMain on the guest main thread before the game's entry point, with
   the working directory at `scripts\`;
@@ -49,7 +50,9 @@ memory, which the lifted code reads.
 New Win32 functions for the plugin's CRT (Visual Studio 2022) are in
 `runtime/win32_asi.c`: Fls\*, SRW locks (on the real critical-section locks;
 the GIL is handed over every 1,024 calls), the W file API handed to the A
-versions in `fileio.c`, and the module queries. `GetModuleHandleA("X.asi")` now
+versions in `fileio.c`, the module queries and the module's own resources
+(`FindResourceA` and the rest: v4.0.0.1000 reads its version resource;
+`HeapQueryInformation`, from v4.0.0.807 on, answers "not available"). `GetModuleHandleA("X.asi")` now
 says "not loaded" for plugins that are not, so Unlimiter does not think Extra
 Options is present. The same file also covers the exe's own late stubs
 (`VirtualProtect`, `SetThreadPriority`, `DeleteObject`, `Begin/EndPaint`).
@@ -68,6 +71,21 @@ BUILD=na ./link.sh
 Re-recording, for example after a new Unlimiter version, takes two passes.
 First build with no record (`-`), so the sites are off. Then run once with
 `ASIREC=<file>` and build again with that file.
+
+A new Unlimiter release, all of it in one command:
+
+```bash
+tools/mods/ul_update.sh <plain NA v1.2 game folder> [tag]    # default: the latest release
+```
+
+It downloads the release, installs its data onto a clone of the folder, lifts
+the plugin, records its patches in a headless run, builds again with them,
+checks a second run (every patch honoured, no traps, nothing unresolved) and
+writes `launcher/UnlimiterRelease.swift`, the one place the launcher takes the
+version, the download and the SHA-256s from. It stops, saying what is needed,
+when the release's script asks for a newer Binarius than `tools/mods/binarius`
+builds, or when the plugin imports a Win32 call the runtime doesn't have (both
+happened for 4.0.0.1000: Binarius 2.12, and the resource calls).
 
 The lifter splits a straight-line block at 4,000 instructions and goes on with
 the rest as a block of its own (`tools/lifter/lift.py`, `discover`). Before, the rest
@@ -90,20 +108,28 @@ libraries run without the window and without Wine:
 ```bash
 tools/mods/binarius/build.sh            # once: clones, patches, builds out/binarius/modinstall
 cp -cR "<game folder>" <copy>           # the install CHANGES the folder, as Binarius does
-tools/mods/ul_install.sh <extracted NFSU2-ULv4.0.0.802> <copy>
+tools/mods/ul_install.sh <extracted NFSU2-ULv4.0.0.1000> <copy>
 out/binarius/modinstall/modinstall <mod>/install.end <copy> [--choose "question=answer"] [--report r.json]
 ```
 
 The launcher's Mods tab runs it for the player (next section); these commands
 are for testing by hand.
 
-`build.sh` clones Endscript, Darius (= Nikki) and CoreExtensions (MIT; Binarius
-itself, GPL, only for its key list) at fixed commits into `out/binarius/src`,
-applies `tools/mods/binarius/patches/*.patch` and builds
+`build.sh` clones the libraries of the Binarius v2.12 release (2026-12-09) at
+fixed commits into `out/binarius/src`: Endscript, Darius (= Nikki) and
+CoreExtensions (MIT), Footman (the managed block codec Nikki uses since v2.12;
+its repository has no license file yet, asked in nlgxzef/Footman#1, and it is
+left out again if its authors ask), and Binarius itself (GPL) only for its key
+list. It applies `tools/mods/binarius/patches/*.patch` and builds
 `tools/mods/binarius/modinstall` (the User Mode flow of Binarius' IntroUI, with
 the questions answered from the command line), plus a self-contained single-file
 copy for the app (`out/binarius/modinstall-app`, .NET inside, ~36 MB, with the
-three MIT licence texts). Nothing third-party is in the repo.
+licence texts and a note for Footman). Nothing third-party is in the repo.
+
+modinstall says it is Endscript 2.12. A script that asks for a newer one
+(`version 2.13 binarius`) is refused with the script's line, as Binarius asks
+before running it; 2.12 runs the scripts of every Unlimiter so far (.802 asks
+for 2.10.4, .807 and .1000 for 2.12).
 
 Questions (comboboxes, checkboxes) take `--choose`, else the script's first
 option / "yes". One rule on top: when a lookup in the game's data fails
@@ -117,12 +143,14 @@ one. Other errors (a file of the mod missing) never cause a retry, so a
 
 The patches, macOS ones first:
 
-* **Compression.** Nikki calls LZCompressLib.dll (Windows). JDLZ and RAWW are
-  in C# now (byte-identical to the game's own decoder on FrontB and GlobalB);
-  HUFF (6 FNGs in FrontB, textures in CARS/TEXTURES.BIN) goes to
-  `out/binarius/libhuff.dylib`: the game's own decoder, `sub_00573840`, taken
-  from the lifted NA engine (`gen/na`, so it stays in `out/`). Writes are RAWW,
-  which the game reads too.
+* **Compression.** Until v2.12 Nikki called LZCompressLib.dll (Windows), and
+  this tree had JDLZ and RAWW in C# and HUFF from the game's own decoder
+  (`sub_00573840`, taken from the lifted NA engine). v2.12 does all of it in
+  Footman, which runs on macOS as it is: no patch, no native library, no
+  `gen/na` needed to build the installer. A no-op load/save of GlobalB and
+  FrontB with the v2.12 libraries gives the same chunks as the earlier
+  build, chunk for chunk. Textures it writes are compressed again (CARS
+  TEXTURES.BIN 1.9 MB instead of 33 MB uncompressed with the earlier build).
 * **Paths.** The scripts are rewritten with `/` in a temporary copy;
   `unlock_memory`/`speedreflect` use `Path.Combine`; a TPK's file name in the
   data (`Global\Pipeline\FrontEndTextures.tpk`) is split on `\`; the car
@@ -136,22 +164,25 @@ The patches, macOS ones first:
   locale `ToUpper("i")` is "İ" and decimals parse differently: GlobalB came
   out different.
 * **Data Nikki lost on every save** (the same on Windows, found by a no-op
-  load/save of GlobalB and a chunk-by-chunk diff):
+  load/save of GlobalB and a chunk-by-chunk diff; still so in v2.12):
   - `Stage` (career race stage): only bit 0 of the direction byte was kept.
     Bit 1 marks the races whose tracks Quick Race offers from the start;
     without it every Quick Race track was locked.
   - `GCareerRace`: the 4 bytes of the unlock condition (the stage byte of
     every condition, all of AtStageStart) were written as zeros.
-  - `CarTypeInfo`: the street/pro engine and street turbo block
-    (0x3E0-0x450) and the street/pro RPM refresh slots were replaced by
-    TOP / 3 and TOP * 2 / 3: every car's engine upgrades changed.
+  - `CarTypeInfo` (fixed in v2.12 itself, which reads the street/pro engine
+    and turbo blocks now): the block 0x3E0-0x450 and the street/pro RPM
+    refresh slots were replaced by TOP / 3 and TOP * 2 / 3.
   Kept as Nikki does it (judged harmless): text after the terminator of fixed
   string fields (EA tool garbage), opponents beyond NumOpponents, the second
   copy of track 4400 in the track table, the 0x16 bytes Nikki skips in
   AcidEffects/AcidEmitters.
 
 Answers given: New Installation, Enhanced paint groups and rim brands, fix the
-wheel textures, no tire mod (`UL_CHOOSE` overrides, e.g. "rim brands=UG2.net").
+wheel textures, cars without PerformanceConfigs left out (Unlimiter fills them
+in game), as its Read Me recommends; .802's tire mod question gets "no"
+(`UL_CHOOSE` overrides, e.g. "rim brands=UG2.net"). An answer that is none of
+a question's options (one kept for another release) is left out with a note.
 The one error left is `speedreflect auto`: SpeedReflect.asi is Binarius' own
 reflection plugin and is not used here.
 
@@ -185,16 +216,39 @@ Checked again (2026-11-08, after bringing the branch up to main 15ba922):
   `UnlimiterData/<CAR>.ini`, which the release does not ship (the plugin asks
   for them and falls back to its defaults, as it does on Windows).
 
+Checked (2026-12-26, NFSU2 Unlimiter 4.0.0.1000, Binarius 2.12 libraries):
+
+* Install: 14,691 commands in 4 s, the one error `speedreflect auto`; the
+  same kinds of changes as the .802 install (memory files unlocked, Labels and
+  language files, FrontB, GlobalB, CARS and WHEELS textures, scripts\).
+* Plugin: 107 imports bound, DllMain returns 1, 363 code patches: 361 switched
+  on, 2 data in .text, 0 not honoured; 0 traps, 0 unresolved calls.
+* `check.sh` (the NA copy): NA + Unlimiter 1000 and plain NA data, standard
+  and HD: 54 of 54 pass, missing mip levels 0.
+* In the game (Customize, Peugeot 206, Body Shop, Rims, A/B with the plain
+  data): Unlimiter asks "Which wheels would you like to customize? Front /
+  Rear / All"; the brand list starts with Stock and has Advan between 5Zigen
+  and AVUS, logos from the installed (Footman-compressed) textures; without the
+  plugin the list starts at 5Zigen as in the original game.
+* Launcher hooks: a .802 Unlimiter from an earlier app stays out of the files;
+  adding 1000 over it keeps the player's rim brand answer (UG2.net) and
+  installs 394 files; Download from a file:// copy, another answer, off and on
+  rebuild; the .802 zip is refused as another version.
+
 ## Settings › Mods in the launcher
 
 `launcher/Mods.swift`, the Mods tab of the Settings window (`Settings.swift`):
 
-* **NFSU2 Unlimiter** has a card of its own: Download (the 4.0.0.802 release
-  from GitHub, 4.6 MB, checked against its SHA-256) or Add File…, then a switch
-  and the questions its script asked (paint groups, rim brands, wheel texture
-  fix, tire mod; defaults as its Read Me recommends; "New Installation" is
+* **NFSU2 Unlimiter** has a card of its own: Download (the release in
+  `launcher/UnlimiterRelease.swift`, now 4.0.0.1000, 1.9 MB from GitHub,
+  checked against its SHA-256) or Add File…, then a switch and the questions
+  its script asked (paint groups, rim brands, wheel texture fix, cars without
+  PerformanceConfigs; defaults as its Read Me recommends; "New Installation" is
   fixed, the launcher always installs onto an untouched copy). It works with
-  the North American v1.2 game only; with another the row says so.
+  the North American v1.2 game only; with another the row says so. An
+  Unlimiter added for an earlier release of the app (4.0.0.802) is kept off,
+  the row says why and offers Download again; the player's own answers carry
+  over to the new release where its questions still have them.
 * **Add Mod…** takes any mod's archive (zip, 7z, rar: macOS's bsdtar) or folder.
   A launch file makes it a script mod; otherwise folders such as TRACKS, GLOBAL,
   CARS make it a plain-file mod (only those folders are used, a Readme next to
@@ -261,8 +315,8 @@ Freeway Signs, Carbon 4K, SHA-256 as in PR #41; Unlimiter 802):
 * One recorded configuration. The ranges come from DllMain with the settings
   that were present when recording. A setting that patches different code is
   reported as not honoured until it is recorded too.
-* One plugin build: another Unlimiter version needs its own lift (v4.0.0.803
-  came out on 2026-11-04; this is .802).
+* One plugin build: another Unlimiter release needs its own lift
+  (`tools/mods/ul_update.sh`, above) and a new app release; this is .1000.
 * The test data set is the NA v1.2 archive plus the 35 traffic files it lacks,
   from the US discs; the plugin addresses are NA v1.2's.
 * Seen in the menus: split front/rear rims, Stock / Same As Rear, Advan and

@@ -253,15 +253,16 @@ struct UnlimiterRow: View {
     @ObservedObject var model: LauncherModel
     var body: some View {
         let id = Mods.Unlimiter.id
-        let m = model.unlimiter, problem = model.unlimiterProblem
+        let m = model.unlimiter, problem = model.unlimiterProblem, outdated = model.unlimiterOutdated
         let busy = model.modBusy.contains(id), note = model.modNote[id]
+        let old = outdated ? "The Unlimiter you added is another release; this version of the app has the code for \(Mods.Unlimiter.version) and keeps it off. Download \(Mods.Unlimiter.version) to use it again (\(formatBytes(Mods.Unlimiter.size)) from GitHub)." : nil
         VStack(alignment: .leading, spacing: 8) {
             SettingRow(title: "\(Mods.Unlimiter.name) \(Mods.Unlimiter.version)  ·  \(Mods.Unlimiter.author)",
-                       description: note ?? problem ?? (m != nil
+                       description: note ?? problem ?? old ?? (m != nil
                             ? "More cars, parts, rims and paints for add-on mods; separate front and rear rims, more rim brands. Off: as in the original game."
                             : "More cars, parts, rims and paints for add-on mods. \(formatBytes(Mods.Unlimiter.size)) from GitHub."),
-                       descriptionColor: (note != nil && !busy) || problem != nil ? Theme.warn : Theme.dim) {
-                if let m = m {
+                       descriptionColor: (note != nil && !busy) || problem != nil || old != nil ? Theme.warn : Theme.dim) {
+                if let m = m, !outdated {
                     Toggle("", isOn: Binding(get: { m.on }, set: { model.setMod(m, $0) }))
                         .labelsHidden().toggleStyle(SwitchToggleStyle())
                         .disabled(busy || problem != nil || model.modsApplying != nil)
@@ -274,7 +275,7 @@ struct UnlimiterRow: View {
                     }
                 }
             }
-            if let m = m, m.on, problem == nil { ModQuestions(model: model, mod: m, hidden: Mods.Unlimiter.hidden) }
+            if let m = m, m.on, problem == nil, !outdated { ModQuestions(model: model, mod: m, hidden: Mods.Unlimiter.hidden) }
         }
         .contextMenu {
             Button("Open Unlimiter's Page") { NSWorkspace.shared.open(Mods.Unlimiter.page) }

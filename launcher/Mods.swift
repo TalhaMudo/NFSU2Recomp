@@ -6,8 +6,10 @@
 //     with modinstall (tools/mods/binarius: Binarius' own libraries, no window);
 //   - plain game files: folders such as TRACKS, GLOBAL, CARS, copied over the game's.
 // A mod with a plugin (.asi) is taken only when the engine has that plugin's code
-// (every plugin has to be translated ahead of time; NFSU2 Unlimiter 4.0.0.802 is, in
-// the North American engine).  Unlimiter has a row of its own with Download.
+// (every plugin has to be translated ahead of time; one NFSU2 Unlimiter release is, in
+// the North American engine: UnlimiterRelease.swift).  Unlimiter has a row of its own
+// with Download; an Unlimiter added for an earlier release of the app stays off until
+// the release this one has the code for replaces it.
 //
 // The game folder is never changed.  Applying the turned-on mods:
 //   1. the game folder is cloned (APFS: instant, no space) into a temporary folder
@@ -57,6 +59,7 @@ struct InstalledMod: Codable, Equatable, Identifiable {
     var kind: Kind
     var path: String            // script: the launch file; files: the folder holding TRACKS, GLOBAL...
     var plugin: String?         // the .asi it brings (only ones the engine has code for)
+    var pluginSHA256: String?   // that file's, to tell a release of the plugin from another
     var on: Bool = true
     var choices: [String: String] = [:]     // question -> answer, set by the player
     var prompts: [ModPrompt] = []           // as asked in the last install
@@ -73,23 +76,24 @@ enum Mods {
         static let id = "unlimiter"
         static let name = "NFSU2 Unlimiter"
         static let author = "nlgxzef"
-        static let version = "4.0.0.802"
+        static let version = UnlimiterRelease.version
         static let page = URL(string: "https://github.com/nlgxzef/NFSU2Unlimiter")!
         static var download: URL {
             if let u = ProcessInfo.processInfo.environment["NFSU2_UL_URL"], let url = URL(string: u) { return url }  // tests
-            return URL(string: "https://github.com/nlgxzef/NFSU2Unlimiter/releases/download/v4.0.0.0802/NFSU2-ULv4.0.0.802.zip")!
+            return URL(string: "https://github.com/nlgxzef/NFSU2Unlimiter/releases/download/\(UnlimiterRelease.tag)/\(UnlimiterRelease.asset)")!
         }
-        static let size: Int64 = 4_634_978
-        static let zipSHA256 = "d4b1c782a2db7ba4f3ce9ee5a091a971b01d0919a99042d780987ae23ae877ad"
+        static let size = UnlimiterRelease.size
+        static let zipSHA256 = UnlimiterRelease.zipSHA256
         static let plugin = "NFSU2Unlimiter.asi"
-        static let pluginSHA256 = "513a0b841da4d47268f677f9714e0039479c1aa32e6ad113b8ec92526ebd284d"
-        /// Its Read Me's recommendations; the launcher always installs fresh.
+        static let pluginSHA256 = UnlimiterRelease.pluginSHA256
+        /// Its Read Me's recommendations; the launcher always installs fresh.  A key is
+        /// part of a question; one no release asks is left out by modinstall.
         static let presets: [String: String] = [
             "Please choose what to do.": "New Installation",
             "Please choose which paint groups to use.": "Enhanced",
             "Please choose which rim brands to use.": "Enhanced",
             "Fix wheel texture attributes?": "yes",
-            "Do you have a tire mod installed?": "no",
+            "may have no PerformanceConfigs": "Ignore",
         ]
         /// Not offered to the player: the launcher installs onto an untouched clone.
         static let hidden = ["Please choose what to do."]
@@ -134,8 +138,26 @@ enum Mods {
 
     static func load() -> [InstalledMod] {
         guard let d = try? Data(contentsOf: index),
-              let l = try? JSONDecoder().decode([InstalledMod].self, from: d) else { return [] }
-        return l.filter { FileManager.default.fileExists(atPath: library.appendingPathComponent($0.id).path) }
+              var l = try? JSONDecoder().decode([InstalledMod].self, from: d) else { return [] }
+        l = l.filter { FileManager.default.fileExists(atPath: library.appendingPathComponent($0.id).path) }
+        // added by an app before pluginSHA256 was kept: the file says which release it is
+        for i in l.indices where l[i].plugin != nil && l[i].pluginSHA256 == nil {
+            l[i].pluginSHA256 = pluginFile(l[i]).map(sha256)
+        }
+        return l
+    }
+
+    /// The mod's .asi in the library.
+    static func pluginFile(_ m: InstalledMod) -> URL? {
+        guard let p = m.plugin?.lowercased() else { return nil }
+        return allFiles(library.appendingPathComponent(m.id)).first { $0.lastPathComponent.lowercased() == p }
+    }
+
+    /// Is the mod's plugin the release the engine has the code for?  (An Unlimiter added
+    /// for an earlier release of the app isn't: the engine wouldn't load it.)
+    static func pluginIsCurrent(_ m: InstalledMod) -> Bool {
+        guard let p = m.plugin else { return true }
+        return m.pluginSHA256 != nil && m.pluginSHA256 == knownPlugins[p.lowercased()]
     }
 
     static func save(_ mods: [InstalledMod]) {
@@ -174,16 +196,17 @@ enum Mods {
         let all = allFiles(staging)
 
         // plugins: only ones the engine has code for
-        var plugin: String? = nil
+        var plugin: String? = nil, pluginSHA: String? = nil
         for u in all where u.pathExtension.lowercased() == "asi" {
             let name = u.lastPathComponent
             guard let want = knownPlugins[name.lowercased()] else {
                 throw Failure(message: "It brings the plugin \(name). Plugins are Windows code and each one has to be translated for the Mac first; this version has NFSU2 Unlimiter \(Unlimiter.version) only.")
             }
-            guard sha256(u) == want else {
+            let have = sha256(u)
+            guard have == want else {
                 throw Failure(message: "It brings \(name) in another version than \(Unlimiter.version), the one this Mac version has the code for.")
             }
-            plugin = name
+            plugin = name; pluginSHA = have
         }
 
         // a launch file, the shallowest one (an .endlauncher before an .end): an
@@ -236,7 +259,8 @@ enum Mods {
         let dest = library.appendingPathComponent(id)
         try? fm.removeItem(at: dest)
         try fm.moveItem(at: staging, to: dest)
-        var m = InstalledMod(id: id, name: name, source: src.lastPathComponent, kind: kind, path: path, plugin: plugin)
+        var m = InstalledMod(id: id, name: name, source: src.lastPathComponent, kind: kind, path: path, plugin: plugin,
+                             pluginSHA256: pluginSHA)
         if id == Unlimiter.id { m.choices = Unlimiter.presets }
         return m
     }
@@ -478,6 +502,8 @@ extension LauncherModel {
     }
 
     var unlimiter: InstalledMod? { mods.first { $0.id == Mods.Unlimiter.id } }
+    /// An Unlimiter added for an earlier release of the app: off until replaced.
+    var unlimiterOutdated: Bool { unlimiter.map { !Mods.pluginIsCurrent($0) } ?? false }
     var otherMods: [InstalledMod] { mods.filter { $0.id != Mods.Unlimiter.id } }
 
     /// Why Unlimiter can't be used with this game and these engines (nil: it can).
@@ -492,7 +518,7 @@ extension LauncherModel {
 
     /// The mods that go into the game: turned on, and usable with it.
     var activeMods: [InstalledMod] {
-        mods.filter { $0.on && ($0.plugin == nil || unlimiterProblem == nil) }
+        mods.filter { $0.on && ($0.plugin == nil || (unlimiterProblem == nil && Mods.pluginIsCurrent($0))) }
     }
 
     func addMod() {
@@ -537,7 +563,15 @@ extension LauncherModel {
             DispatchQueue.main.async {
                 self.modBusy.remove(row)
                 self.modNote[row] = err
-                if let m = added {
+                if var m = added {
+                    // Unlimiter again (a newer release): the player's own answers carry over;
+                    // one the new release doesn't ask, or whose option it lacks, is left out
+                    if let old = self.mods.first(where: { $0.id == m.id }) {
+                        for (k, v) in old.choices where Mods.Unlimiter.presets[k] == nil {
+                            for p in m.choices.keys where k.contains(p) { m.choices[p] = nil }
+                            m.choices[k] = v
+                        }
+                    }
                     self.mods.removeAll { $0.id == m.id }
                     if m.id == Mods.Unlimiter.id { self.mods.insert(m, at: 0) } else { self.mods.append(m) }
                     self.modNote[m.id] = nil

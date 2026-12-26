@@ -1,5 +1,5 @@
 diff --git a/Endscript/Commands/SpeedReflectCommand.cs b/Endscript/Commands/SpeedReflectCommand.cs
-index 4730fae..e50fc69 100644
+index 5a511b4..3dd2bf4 100644
 --- a/Endscript/Commands/SpeedReflectCommand.cs
 +++ b/Endscript/Commands/SpeedReflectCommand.cs
 @@ -40,7 +40,7 @@ namespace Endscript.Commands
@@ -8,35 +8,14 @@ index 4730fae..e50fc69 100644
  
 -				var speedto = Path.Combine(map.Profile.Directory, @"scripts\SpeedReflect.asi");
 +				var speedto = Path.Combine(map.Profile.Directory, "scripts", "SpeedReflect.asi");
- 				Directory.CreateDirectory(Path.Combine(map.Profile.Directory, "scripts"));
- 				File.Copy(speedfrom, speedto, true);
+ 				SaveRedirect.CreateDirectory(Path.Combine(map.Profile.Directory, "scripts"));
+ 				SafeSave.Copy(speedfrom, speedto);
  
 diff --git a/Endscript/Commands/UnlockMemoryCommand.cs b/Endscript/Commands/UnlockMemoryCommand.cs
-index 86a7f2d..2facda1 100644
+index 5f74ef1..24f26b0 100644
 --- a/Endscript/Commands/UnlockMemoryCommand.cs
 +++ b/Endscript/Commands/UnlockMemoryCommand.cs
-@@ -1,4 +1,4 @@
--﻿using System;
-+using System;
- using System.IO;
- using Nikki.Utils;
- using Endscript.Core;
-@@ -30,17 +30,17 @@ namespace Endscript.Commands
- 			if (String.Compare(this._file, "all", StringComparison.OrdinalIgnoreCase) == 0)
- 			{
- 
--				MemoryUnlock.FastUnlock(map.Profile.Directory + @"\GLOBAL\CARHEADERSMEMORYFILE.BIN");
--				MemoryUnlock.FastUnlock(map.Profile.Directory + @"\GLOBAL\FRONTENDMEMORYFILE.BIN");
--				MemoryUnlock.FastUnlock(map.Profile.Directory + @"\GLOBAL\INGAMEMEMORYFILE.BIN");
--				MemoryUnlock.FastUnlock(map.Profile.Directory + @"\GLOBAL\PERMANENTMEMORYFILE.BIN");
--				MemoryUnlock.LongUnlock(map.Profile.Directory + @"\GLOBAL\GLOBALMEMORYFILE.BIN");
-+				MemoryUnlock.FastUnlock(Path.Combine(map.Profile.Directory, "GLOBAL", "CARHEADERSMEMORYFILE.BIN"));
-+				MemoryUnlock.FastUnlock(Path.Combine(map.Profile.Directory, "GLOBAL", "FRONTENDMEMORYFILE.BIN"));
-+				MemoryUnlock.FastUnlock(Path.Combine(map.Profile.Directory, "GLOBAL", "INGAMEMEMORYFILE.BIN"));
-+				MemoryUnlock.FastUnlock(Path.Combine(map.Profile.Directory, "GLOBAL", "PERMANENTMEMORYFILE.BIN"));
-+				MemoryUnlock.LongUnlock(Path.Combine(map.Profile.Directory, "GLOBAL", "GLOBALMEMORYFILE.BIN"));
- 
- 			}
+@@ -36,7 +36,7 @@ namespace Endscript.Commands
  			else
  			{
  
@@ -44,4 +23,21 @@ index 86a7f2d..2facda1 100644
 +				if (String.Compare(this._file.Replace('\\', '/'), "GLOBAL/GLOBALMEMORYFILE.BIN", StringComparison.OrdinalIgnoreCase) == 0)
  				{
  
- 					MemoryUnlock.LongUnlock(Path.Combine(map.Profile.Directory, this._file));
+ 					Unlock(Path.Combine(map.Profile.Directory, this._file), MemoryUnlock.LongUnlock);
+@@ -62,11 +62,11 @@ namespace Endscript.Commands
+ 			using var save = new SaveTransaction(directory);
+ 
+ 			int count = 0;
+-			if (Unlock(directory + @"\GLOBAL\CARHEADERSMEMORYFILE.BIN", MemoryUnlock.FastUnlock, save)) ++count;
+-			if (Unlock(directory + @"\GLOBAL\FRONTENDMEMORYFILE.BIN", MemoryUnlock.FastUnlock, save)) ++count;
+-			if (Unlock(directory + @"\GLOBAL\INGAMEMEMORYFILE.BIN", MemoryUnlock.FastUnlock, save)) ++count;
+-			if (Unlock(directory + @"\GLOBAL\PERMANENTMEMORYFILE.BIN", MemoryUnlock.FastUnlock, save)) ++count;
+-			if (Unlock(directory + @"\GLOBAL\GLOBALMEMORYFILE.BIN", MemoryUnlock.LongUnlock, save)) ++count;
++			if (Unlock(Path.Combine(directory, "GLOBAL", "CARHEADERSMEMORYFILE.BIN"), MemoryUnlock.FastUnlock, save)) ++count;
++			if (Unlock(Path.Combine(directory, "GLOBAL", "FRONTENDMEMORYFILE.BIN"), MemoryUnlock.FastUnlock, save)) ++count;
++			if (Unlock(Path.Combine(directory, "GLOBAL", "INGAMEMEMORYFILE.BIN"), MemoryUnlock.FastUnlock, save)) ++count;
++			if (Unlock(Path.Combine(directory, "GLOBAL", "PERMANENTMEMORYFILE.BIN"), MemoryUnlock.FastUnlock, save)) ++count;
++			if (Unlock(Path.Combine(directory, "GLOBAL", "GLOBALMEMORYFILE.BIN"), MemoryUnlock.LongUnlock, save)) ++count;
+ 
+ 			save.Commit();
+ 			return count;

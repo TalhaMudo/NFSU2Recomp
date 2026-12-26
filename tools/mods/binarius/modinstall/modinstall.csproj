@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- Runs a Binarius "User" end launcher on macOS without the Windows UI.
-       Uses only the MIT libraries (Endscript, Nikki/Darius, CoreExtensions),
-       cloned and patched by tools/mods/binarius/build.sh into $(BinariusSrc). -->
+       Uses nlgxzef's libraries (Endscript, Nikki/Darius, CoreExtensions, MIT; Footman
+       through Nikki), cloned and patched by tools/mods/binarius/build.sh into $(BinariusSrc). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net9.0</TargetFramework>
@@ -14,8 +14,5 @@
     <ProjectReference Include="$(BinariusSrc)/CoreExtensions/CoreExtensions/CoreExtensions.csproj" />
     <ProjectReference Include="$(BinariusSrc)/Endscript/Endscript/Endscript.csproj" />
     <ProjectReference Include="$(BinariusSrc)/Darius/Nikki/Nikki.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="$(BinariusSrc)/../libhuff.dylib" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

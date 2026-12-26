@@ -8,7 +8,9 @@
 # changes it: use a copy (on APFS: cp -cR costs no space).
 #
 # Answers, as the Unlimiter's Read Me recommends: New Installation, Enhanced paint
-# groups, Enhanced rim brands, fix wheel textures; no tire mod.  UL_CHOOSE adds or
+# groups, Enhanced rim brands, fix wheel textures, cars without PerformanceConfigs
+# left out (Unlimiter fills them in game).  Questions an older Unlimiter asks and
+# this one doesn't (802's tire mod) are answered if asked.  UL_CHOOSE adds or
 # overrides answers ("prompt text=option", separated by ";"), e.g.
 #   UL_CHOOSE="rim brands=UG2.net"
 # The one expected error is SpeedReflect.asi (Binarius' own reflection plugin,
@@ -32,6 +34,7 @@ args=(--keys "$ROOT/out/binarius/src/Binarius/Binary/Data/MainKeys/underground2.
 IFS=';' read -ra extra <<< "${UL_CHOOSE:-}"
 for e in "${extra[@]}"; do [ -n "$e" ] && args+=(--choose "$e"); done
 args+=(--choose "what to do=New Installation" --choose "paint groups=Enhanced"
-       --choose "rim brands=Enhanced" --choose "wheel texture=yes" --choose "tire mod=no")
+       --choose "rim brands=Enhanced" --choose "wheel texture=yes" --choose "PerformanceConfigs=Ignore"
+       --choose "tire mod=no")
 # Nikki writes MainLog.txt into the working directory: run inside the temporary copy
 (cd "$WORK" && "$BIN" "$WORK/_NFSU2_Unlimiter-Binarius.endlauncher" "$GAME" "${args[@]}")

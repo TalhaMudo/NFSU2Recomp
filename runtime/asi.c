@@ -89,7 +89,9 @@ int asi_nargs(const char *n){
      {"InitializeCriticalSectionAndSpinCount",2},{"TlsAlloc",0},{"TlsGetValue",1},{"TlsSetValue",2},
      {"TlsFree",1},{"FreeLibrary",1},{"LoadLibraryExW",3},{"ExitProcess",1},{"GetModuleHandleExW",3},
      {"GetModuleFileNameW",3},{"GetFileSizeEx",2},{"SetFilePointerEx",5},{"GetStdHandle",1},{"GetFileType",1},
-     {"HeapAlloc",3},{"HeapQueryInformation",5},{"HeapFree",3},{"FlsAlloc",1},{"FlsGetValue",1},{"FlsSetValue",2},{"FlsFree",1},
+     {"HeapAlloc",3},{"HeapQueryInformation",5},
+     /* Unlimiter 4.0.0.1000 reads the exe's .fx resources (win32_ext.c answers them) */
+     {"FindResourceA",3},{"LoadResource",2},{"LockResource",1},{"SizeofResource",2},{"HeapFree",3},{"FlsAlloc",1},{"FlsGetValue",1},{"FlsSetValue",2},{"FlsFree",1},
      {"LCMapStringW",6},{"GetLocaleInfoW",4},{"IsValidLocale",2},{"GetUserDefaultLCID",0},
      {"EnumSystemLocalesW",2},{"FlushFileBuffers",1},{"WriteFile",5},{"GetConsoleOutputCP",0},
      {"GetConsoleMode",2},{"ReadFile",5},{"ReadConsoleW",5},{"HeapReAlloc",4},{"IsValidCodePage",1},
