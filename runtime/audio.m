@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <math.h>
 
 extern uint8_t *g_mem;
@@ -281,9 +282,19 @@ void audio_cursors(int id, uint32_t *play, uint32_t *write){
  * diagnostic records with the audio dump. */
 double audio_time(void){ return (double)g_mixed_frames / (double)OUT_RATE; }
 uint32_t audio_cursor(int id){ uint32_t p; audio_cursors(id, &p, 0); return p; }
-/* Is sound output running (not NOSOUND, a device was opened)?  Without it the mixer
- * cursors stand still; com.c GetCurrentPosition then uses its clock. */
-int audio_running(void){ return g_audio_on; }
+/* Is sound output running (not NOSOUND, a device was opened, and it is asking for
+ * data)?  Without it the mixer cursors stand still; com.c GetCurrentPosition then uses
+ * its clock.  An open device stops asking when the Mac goes to sleep (lid closed): the
+ * game's sound watchdog then restarted it endlessly, 7,240 buffers / 1.1 GB in a few
+ * seconds, and the game crashed (2026-12-28).  Callbacks normally come every 10-46 ms. */
+#define SND_SILENT_US 150000ull
+static _Atomic uint64_t g_last_mix_us = 0;
+static uint64_t now_us_a(void);
+int audio_running(void){
+    if (!g_audio_on) return 0;
+    uint64_t l = atomic_load(&g_last_mix_us), n = now_us_a();
+    return !l || n < l || n - l < SND_SILENT_US;      /* !l: just opened */
+}
 void audio_set_volume(int id, long millibel){
     if (id <= 0 || id >= MAXSND) return;
     /* DirectSound: 0 = full volume, -10000 = silent (hundredths of a dB) */
@@ -295,6 +306,7 @@ void audio_set_volume(int id, long millibel){
 }
 
 static void mix_into(int16_t *out, unsigned frames){
+    atomic_store(&g_last_mix_us, now_us_a());
     static float acc[FRAMES * OUT_CH];
     if (frames > FRAMES) frames = FRAMES;
     memset(acc, 0, sizeof(float) * frames * OUT_CH);
@@ -544,6 +556,14 @@ static OSStatus au_cb(void *ud, AudioUnitRenderActionFlags *flags,
     if (!out) return noErr;
     if (nframes > (UInt32)FRAMES) nframes = (UInt32)FRAMES;   /* acc array bound */
     if (nframes > g_au_slice) g_au_slice = nframes;
+    /* SNDSTALL=<from>,<ms> (test): the device takes nothing for that long, as when
+     * the lid closes (mixing stands still) */
+    { static int64_t from = -2, len; static uint64_t t0;
+      if (from == -2){ const char *e = getenv("SNDSTALL"); long a = -1, b = 0;
+          if (e) sscanf(e, "%ld,%ld", &a, &b);
+          from = a; len = b; t0 = now_us_a(); }
+      if (from >= 0){ int64_t t = (int64_t)((now_us_a() - t0) / 1000ull);
+          if (t >= from && t < from + len){ memset(out, 0, (size_t)nframes * OUT_CH * sizeof(int16_t)); return noErr; } } }
     mix_into(out, (unsigned)nframes);
     /* SNDMUTE=1 (diagnostic): mixing, servo and timing run exactly the same, silence goes to the device */
     { static int mute = -1; if (mute < 0){ const char *e = getenv("SNDMUTE"); mute = e && *e && *e != '0'; }

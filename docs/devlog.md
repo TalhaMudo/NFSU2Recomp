@@ -2345,3 +2345,16 @@ it never ended. Now the mixer cursor is used only while output runs
 with it. With sound on the cursor moves and the watchdog never fired (24 buffers in
 the issue's 2-hour log). Also: check.sh sets `MATLOG=1`, since the `[matrix]` totals
 it checks are now behind it.
+
+## 2026-12-29: closing the lid crashed the game (sound watchdog again)
+
+Found by a contributor on an M5: the display went off, and within seconds the game had
+created 7,240 sound buffers (1.1 GB), ran the buffer heap out and crashed in
+`sub_007228af`. Same loop as with `NOSOUND=1` (2026-11-04): when the Mac goes to sleep the
+output device stays open but stops asking for data, so the mixer cursor stood still while
+`audio_running()` still said yes. Now it says no when the last callback is more than
+150 ms old (they normally come every 10-46 ms), and `GetCurrentPosition` uses its clock
+until the callbacks return. Test switch `SNDSTALL=<from ms>,<ms>`: the device takes
+nothing for that long. With an 8 s stall in a Quick Race on an M1 Pro the old rule crashes
+the same way (7,450 buffers), the new one goes on with 6. **Not tried:** really closing
+the lid on the M1 Pro.
