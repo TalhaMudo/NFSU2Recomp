@@ -2348,7 +2348,7 @@ it checks are now behind it.
 
 ## 2026-12-29: closing the lid crashed the game (sound watchdog again)
 
-Found by a contributor on an M5: the display went off, and within seconds the game had
+Found and fixed by @aartan1 on an M5: the display went off, and within seconds the game had
 created 7,240 sound buffers (1.1 GB), ran the buffer heap out and crashed in
 `sub_007228af`. Same loop as with `NOSOUND=1` (2026-11-04): when the Mac goes to sleep the
 output device stays open but stops asking for data, so the mixer cursor stood still while
